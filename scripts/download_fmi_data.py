@@ -340,40 +340,26 @@ USAGE EXAMPLES
 
 1) Quick test: last hour for Finland bbox, station-centric timeseries output
 ---------------------------------------------------------------------------
-python GetFMIData.py \
-  --start 2025-12-31T11:00:00Z \
-  --end   2025-12-31T12:00:00Z \
+python scripts/download_fmi_data.py \
+  --start 2023-12-31T23:00:00Z \
+  --end   2024-01-01T00:00:00Z \
   --timeseries \
   --print-stations \
   --out data/fmi_last_hour.csv
 
-2) A full day, chunked into 6-hour queries (recommended for reliability)
------------------------------------------------------------------------
-python GetFMIData.py \
-  --start 2025-12-01T00:00:00Z \
-  --end   2025-12-02T00:00:00Z \
+2) Full 3-month dataset used in this project (chunked into 6-hour queries)
+--------------------------------------------------------------------------
+python scripts/download_fmi_data.py \
+  --start 2023-10-01T00:00:00Z \
+  --end   2024-01-01T00:00:00Z \
   --timeseries \
   --chunk-minutes 360 \
-  --out data/fmi_day.csv
+  --out data/data.csv
 
 3) Snapshot mode (time -> stations) for a short window
 ------------------------------------------------------
-python GetFMIData.py \
-  --start 2025-12-31T00:00:00Z \
-  --end   2025-12-31T03:00:00Z \
+python scripts/download_fmi_data.py \
+  --start 2023-12-31T00:00:00Z \
+  --end   2023-12-31T03:00:00Z \
   --out data/fmi_snapshot.csv
-
-TIP (pandas)
-------------
-import pandas as pd
-df = pd.read_csv("data/fmi_day.csv")
-
-# Filter one parameter, e.g. air temperature
-temp = df[df["parameter"] == "Air temperature"]
-
-# Convert time strings to pandas datetimes
-temp["time_utc"] = pd.to_datetime(temp["time_utc"], utc=True)
-
-# Pivot: rows=time, columns=station, values=temp
-temp_pivot = temp.pivot_table(index="time_utc", columns="station", values="value")
 """

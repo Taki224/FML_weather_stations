@@ -1,0 +1,157 @@
+% !TEX root = FML_Presentation.tex
+% Standalone presentation based on Project_report_v3.tex
+
+\documentclass[12pt]{beamer}
+\usepackage{amsmath, amssymb}
+\usepackage{graphicx}
+\usetheme{default}
+\setbeamertemplate{navigation symbols}{}
+\setbeamertemplate{footline}[frame number]
+
+% ----------------------------------------------------------------------
+% Math macros
+% ----------------------------------------------------------------------
+\providecommand{\defeq}{\mathrel{:=}}
+\newcommand{\nodeidx}{i}
+\newcommand{\nrnodes}{n}
+\newcommand{\iteridx}{t}
+\newcommand{\edges}{\mathcal{E}}
+\newcommand{\edgeweight}{A}
+\newcommand{\fixedpointop}{\mathcal{F}}
+\newcommand{\featuremtx}{\mathbf{X}}
+\newcommand{\labelvec}{\mathbf{y}}
+\newcommand{\truelabel}{y}
+\newcommand{\neighbourhood}[1]{\mathcal{N}^{(#1)}}
+\newcommand{\localparams}[1]{\mathbf{w}^{(#1)}}
+\newcommand{\localparamsiter}[2]{\mathbf{w}^{(#1,#2)}}
+\newcommand{\localdataset}[1]{\mathcal{D}^{(#1)}}
+\newcommand{\locallossfunc}[2]{L_{#1}\!\left(#2\right)}
+
+% ----------------------------------------------------------------------
+% Title block
+% ----------------------------------------------------------------------
+\title{Federated Learning Project}
+\subtitle{\Huge Predicting Air Temperature with GTVMin}
+\author{Balint Takacs}
+\date{\today}
+
+\begin{document}
+
+\begin{frame}
+    \titlepage
+\end{frame}
+
+%====================================================
+\section{Problem \& Setup}
+%====================================================
+
+\begin{frame}{Problem \& Network Setup}
+\textbf{Task:} Predict Air temperature using local features at 203 FMI stations.\\
+\textbf{Why FL?} Stations have sparse data and overfit easily; GTVMin shares spatial continuity without centralizing raw data.
+
+\vspace{4mm}
+\textbf{Network Definition:}
+\begin{itemize}\setlength{\itemsep}{2mm}
+    \item \textbf{Nodes:} Local Linear Regression $\hat{y}^{(i)} = (\localparams{i})^T \mathbf{x}$. Features are \textit{globally standardized} to preserve weight scales.
+    \item \textbf{Edges:} Delaunay Triangulation vs. $k$-NN ($k=3$).
+    \item \textbf{Weights:} $A_{i,j} = \max(0, 60 - \text{dist}_{km}(i,j))$.
+\end{itemize}
+\end{frame}
+
+%====================================================
+\section{GTVMin Objective}
+%====================================================
+
+\begin{frame}{GTVMin Objective}
+We formulate the learning as a distributed Graph Total Variation Minimization (GTVMin) problem:
+
+\vspace{4mm}
+\[
+    \min_{\localparams{1},\ldots,\localparams{\nrnodes}}
+    \underbrace{\sum_{\nodeidx=1}^{\nrnodes} \locallossfunc{\nodeidx}{\localparams{\nodeidx}}}_{\text{Local MSE Loss}}
+    + \underbrace{\alpha\!\!\sum_{\{\nodeidx,\nodeidx'\}\in\edges}\!\!
+    \edgeweight_{\nodeidx,\nodeidx'}\,
+    \bigl\|\localparams{\nodeidx} - \localparams{\nodeidx'}\bigr\|_{2}^{2}}_{\text{Spatial Regularization}}
+\]
+
+\vspace{4mm}
+\begin{itemize}\setlength{\itemsep}{2mm}
+    \item \textbf{Local MSE:} Ensures fidelity to local station data.
+    \item \textbf{Spatial Reg:} Forces neighboring models to learn similar weights (tuned $\alpha = 10.0$).
+\end{itemize}
+\end{frame}
+
+%====================================================
+\section{Algorithm}
+%====================================================
+
+\begin{frame}{Algorithm \& Implementation}
+\textbf{Block Coordinate Descent (Gauss-Seidel Updates):}
+Node $i$ updates its model by minimizing against the neighbor aggregate $\bar{\mathbf{w}}_{\nodeidx}$.
+
+\vspace{3mm}
+\textbf{Data Augmentation Trick (scikit-learn):}
+To solve explicitly, we scale the penalty $S = \sqrt{m_i \cdot \alpha \cdot d_i}$ and augment the dataset:
+\[
+    \tilde{X}_i = \begin{bmatrix} X_i & \mathbf{1} \\ S \cdot I & \mathbf{0} \end{bmatrix}, 
+    \quad
+    \tilde{y}_i = \begin{bmatrix} y_i \\ S \cdot \mathbf{\bar{w}}^{(i, t-1)} \end{bmatrix}
+\]
+\begin{center}
+\texttt{LinearRegression(fit\_intercept=False).fit($\tilde{X}_i$, $\tilde{y}_i$)}
+\end{center}
+\textit{Note:} The intercept is unpenalized to accurately model local means.
+\end{frame}
+
+%====================================================
+\section{Results}
+%====================================================
+
+\begin{frame}{Experiments \& Results}
+\textbf{Setup:} Train (60\%), Val (20\%), Test (20\%) chronological split.
+
+\vspace{3mm}
+\textbf{Test Set MSE Performance:}
+\begin{center}
+\renewcommand{\arraystretch}{1.25}
+\begin{tabular}{lcc}
+\hline
+\textbf{System} & \textbf{Val MSE} & \textbf{Test MSE} \\
+\hline
+Local-only Baseline & 0.5319 & 0.9840 \\
+FL $k$-NN Graph ($k=3$) & 0.4883 & 0.9352 \\
+FL Delaunay Graph & 0.4210 & \textbf{0.8331} \\
+\hline
+Global Shared Model & 0.0123 & 0.0215 \\
+\hline
+\end{tabular}
+\end{center}
+
+\vspace{2mm}
+\textbf{Findings:} Both FL topologies outperformed the Baseline. Delaunay's natural planar boundaries generalized much better than distance-based $k$-NN.
+\end{frame}
+
+%====================================================
+\section{Conclusion}
+%====================================================
+
+\begin{frame}{Conclusion}
+\textbf{Successes \& Insights:}
+\begin{itemize}\setlength{\itemsep}{2mm}
+    \item GTVMin successfully drops Test MSE vs. local baselines.
+    \item Gauss-Seidel block updates strictly converge.
+    \item Features \textit{must} be globally standardized to ensure physically compatible parameter spaces across nodes.
+\end{itemize}
+
+\vspace{4mm}
+\textbf{Limitations \& Future Work:}
+\begin{itemize}\setlength{\itemsep}{2mm}
+    \item \textbf{Hypothesis Class:} Linear regression is restrictive; future work should explore non-linear models (e.g., kernels).
+    \item \textbf{Graph Topology:} Geographic distance is heuristic; adaptive data-driven graph learning could better capture empirical weather patterns.
+\end{itemize}
+
+\vspace{6mm}
+\centering\textbf{Thank you --- questions?}
+\end{frame}
+
+\end{document}
